@@ -150,15 +150,41 @@
   if (SpeechRecognition) {
     const recognition = new SpeechRecognition();
     recognition.lang = sourceLanguage === 'de' ? 'de-DE' : 'en-US'; recognition.interimResults = true; recognition.continuous = false;
+    let voiceCaptured = false;
     recognition.onstart = () => { micButton.classList.add('listening'); micButton.setAttribute('aria-label','Stop listening'); status.className='status'; status.textContent=`Listening… speak in ${sourceLanguage === 'de' ? 'German' : 'English'}.`; };
     recognition.onresult = event => {
       let transcript = '';
       for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0].transcript;
-      source.value = transcript.slice(0, 5000); source.dispatchEvent(new Event('input'));
+      source.value = transcript.slice(0, 5000); source.dispatchEvent(new Event('input', { bubbles:true }));
+      if (transcript.trim()) voiceCaptured = true;
     };
-    recognition.onerror = event => { status.className='status error'; status.textContent = event.error === 'not-allowed' ? 'Microphone access is blocked. Allow it in your browser settings to use voice input.' : 'Could not recognize speech. Please try again.'; };
-    recognition.onend = () => { micButton.classList.remove('listening'); micButton.setAttribute('aria-label','Speak German'); };
-    micButton.addEventListener('click', () => { if (micButton.classList.contains('listening')) recognition.stop(); else { recognition.lang = sourceLanguage === 'de' ? 'de-DE' : 'en-US'; try { recognition.start(); } catch {} } });
+    recognition.onerror = event => {
+      status.className='status error';
+      const messages = {
+        'not-allowed':'Microphone access is blocked. Allow microphone access in your browser settings, then try again.',
+        'service-not-allowed':'This browser is blocking its speech recognition service. Try Chrome or Edge on the HTTPS website.',
+        'no-speech':'No speech detected. Tap the microphone and try speaking again.',
+        'network':'Speech recognition could not connect. Check your internet connection and try again.',
+        'audio-capture':'No microphone was found. Connect or enable a microphone and try again.'
+      };
+      status.textContent = messages[event.error] || `Voice input failed (${event.error}). Try Chrome or Edge on the HTTPS website.`;
+    };
+    recognition.onend = () => {
+      micButton.classList.remove('listening'); micButton.setAttribute('aria-label',`Speak ${sourceLanguage === 'de' ? 'German' : 'English'}`);
+      if (status.textContent.startsWith('Listening…')) {
+        status.className = voiceCaptured ? 'status success' : 'status';
+        status.textContent = voiceCaptured ? 'Voice captured. Translation is updating.' : 'No speech detected. Tap the microphone and try again.';
+      }
+    };
+    micButton.addEventListener('click', () => {
+      if (micButton.classList.contains('listening')) { recognition.stop(); return; }
+      recognition.lang = sourceLanguage === 'de' ? 'de-DE' : 'en-US'; voiceCaptured = false;
+      try { recognition.start(); }
+      catch (error) {
+        status.className='status error';
+        status.textContent = error.name === 'InvalidStateError' ? 'Voice input is already starting. Wait a moment and try again.' : `Could not start voice input (${error.name}). Try Chrome or Edge on the HTTPS website.`;
+      }
+    });
   } else {
     micButton.addEventListener('click', () => { status.className='status error'; status.textContent='Voice input is not supported in this browser. Try a recent version of Chrome or Edge.'; });
   }
